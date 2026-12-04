@@ -2,9 +2,9 @@
 // If YouTube redesigns the page, this should be the only file that needs fixing.
 
 const SELECTORS = {
-  segment: "ytd-transcript-segment-renderer",
-  timestamp: ".segment-timestamp",
-  text: ".segment-text",
+  segment: "transcript-segment-view-model, ytd-transcript-segment-renderer",
+  timestamp: ".segment-timestamp, .ytwTranscriptSegmentViewModelTimestamp",
+  text: ".segment-text, .ytAttributedStringHost",
   showTranscriptButton: "ytd-video-description-transcript-section-renderer button",
   expandDescription: "ytd-watch-metadata #expand, #description #expand",
 };
@@ -39,17 +39,42 @@ function formatTime(totalSeconds) {
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
+// Read one transcript line as { time: "1:05", text: "..." }, or null if it can't be read.
+function readSegment(element) {
+  // Old layout: dedicated elements for the time and the words
+  let time = element.querySelector(SELECTORS.timestamp)?.textContent.trim();
+  let text = element.querySelector(SELECTORS.text)?.textContent.trim();
+  if (time && text) {
+    return { time, text };
+  }
+
+  // New layout: work from the visible text, one piece per line
+  const lines = element.innerText
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const timeIndex = lines.findIndex((line) => /^\d{1,2}(:\d{2}){1,2}$/.test(line));
+  if (timeIndex === -1) {
+    return null;
+  }
+  time = lines[timeIndex];
+  text = lines
+    .filter((line, i) => i !== timeIndex && !/^\d+\s+(second|minute|hour)/i.test(line))
+    .join(" ");
+  return text ? { time, text } : null;
+}
+
 // Read whatever transcript lines are in the page right now.
 function readSegmentsFromPage() {
   const seen = new Set();
   const rows = [];
 
   for (const element of document.querySelectorAll(SELECTORS.segment)) {
-    const time = element.querySelector(SELECTORS.timestamp)?.textContent.trim();
-    const text = element.querySelector(SELECTORS.text)?.textContent.trim();
-    if (!time || !text) {
+    const parsed = readSegment(element);
+    if (!parsed) {
       continue;
     }
+    const { time, text } = parsed;
     const start = parseTimestamp(time);
     if (Number.isNaN(start)) {
       continue;
